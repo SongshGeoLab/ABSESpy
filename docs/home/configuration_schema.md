@@ -554,10 +554,10 @@ log:
       format: str
       datefmt: str
       name: str            # Base log file name (without extension)
-      rotation: str | null # e.g. "1 day", "100 MB", null = no rotation
-      retention: str | null# e.g. "10 days", null = default policy
+      rotation: str | null # Default "100 MB"; e.g. "1 day"; null = no rotation
+      retention: int | null# Default 5 rotated files; null = no size rotation
     mesa:
-      level: str | null    # If null, uses run.file.level
+      level: str | null    # Default "WARNING"; if null, uses run.file.level
       format: str | null   # If null, uses run.file.format
 ```
 
@@ -602,9 +602,9 @@ Run-level logging controls logging for each single model run:
 | `log.run.file.format` | str | Per-run file log format |
 | `log.run.file.datefmt` | str | Per-run file time format |
 | `log.run.file.name` | str | Base file name for logs (without extension) |
-| `log.run.file.rotation` | str/null | Rotation policy, e.g. `"1 day"`, `"100 MB"` |
-| `log.run.file.retention` | str/null | Retention policy, e.g. `"10 days"` |
-| `log.run.mesa.level` | str/null | Log level for Mesa loggers; `null` uses `log.run.file.level` |
+| `log.run.file.rotation` | str/null | Rotate when the file reaches a size in MB (`"100 MB"`, the default) or after an interval (`"1 day"`, `"6 hour"`); `null` disables rotation |
+| `log.run.file.retention` | int/null | How many rotated files to keep (default `5`); other strings such as `"10 days"` keep 10; with `null`, size-based rotation never happens and time-based rotation keeps every file |
+| `log.run.mesa.level` | str/null | Log level for Mesa loggers (default `"WARNING"`); `null` uses `log.run.file.level` |
 | `log.run.mesa.format` | str/null | Log format for Mesa; `null` uses `log.run.file.format` |
 
 > **Recommended:** For most projects, start by modifying only:
@@ -613,6 +613,49 @@ Run-level logging controls logging for each single model run:
 > - `log.run.file.enabled`
 > - `log.run.file.level`
 > and keep the default formats unless you have special formatting needs.
+
+#### 5.1.4 Default log files: location, size, and how to turn them off
+
+With the shipped defaults, a run writes `model.log` (named by
+`log.run.file.name`; `model_<run_id>.log` in `"separate"` mode). Where it goes
+depends on who sets `outpath`:
+
+| How the model runs | Where `model.log` goes |
+|--------------------|------------------------|
+| `Experiment` inside a Hydra job | The Hydra output directory, by default `out/<exp.name>/<date>/<time>/` |
+| `Experiment` outside Hydra | The current working directory |
+| `MainModel(parameters=...)` with a `log` section but no `outpath`, including directly under `@hydra.main` | `<current working directory>/<model name>/` (under Hydra the working directory may be the Hydra output directory, depending on `version_base`) |
+
+A model whose parameters have no `log` section at all writes no log file.
+Set `outpath` to choose the directory yourself.
+
+The defaults keep long runs from filling the disk:
+
+- **Rotation.** `model.log` rotates once it reaches 100 MB, and the 5 most
+  recent rotated files (`model.log.1` ... `model.log.5`) are kept, so one log
+  takes at most about 600 MB. A config that leaves out `rotation` or
+  `retention` gets the default for that key; writing `null` opts out.
+- **Mesa.** Mesa's loggers can log at INFO on every step (Mesa 3.3 writes
+  `calling model.step ...`). Their INFO records are dropped by default because
+  `log.run.mesa.level` is `WARNING`.
+- **Parallel runs sharing one file.** In `"merge"` mode all repeats write to
+  the same `model.log`. If they run in parallel processes, each process
+  rotates the file on its own and records can be lost around a rotation. Use
+  `"separate"` mode to give each repeat its own file.
+
+```yaml
+log:
+  run:
+    file:
+      enabled: false     # No model.log at all
+      # or keep it and change the size bound:
+      rotation: "20 MB"  # Rotate at 20 MB ...
+      retention: 10      # ... and keep 10 rotated files (about 220 MB in total)
+      # rotation: "1 day"  # Rotate daily instead; no size bound per file
+      # rotation: null     # Opt out of rotation (the file grows without limit)
+    mesa:
+      level: INFO        # Bring back Mesa's per-step records
+```
 
 ### 5.2 Experiment-level `exp.logging` flag (compatibility)
 
