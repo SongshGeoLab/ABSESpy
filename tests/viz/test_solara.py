@@ -9,8 +9,9 @@ agent portrayal functions returning both dict and AgentPortrayalStyle objects.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, Callable
 
+import mesa
 import pytest
 
 from abses.viz.solara import (
@@ -193,6 +194,51 @@ class TestDrawOrthogonalGrid:
 
         plt.close(ax.figure)
 
+    @staticmethod
+    def _drawn_alphas(model: "MainModel", portrayal: Callable, **kwargs: Any) -> list:
+        """Draw three actors with ``portrayal`` and return their face alphas."""
+        import matplotlib.pyplot as plt
+
+        from abses.agents.actor import Actor
+
+        space: PatchModule = model.nature.create_module(shape=(5, 5))
+        for i in range(3):
+            Actor(model=model).move.to(space.cells_lst[i])
+
+        ax = draw_orthogonal_grid(space, portrayal, **kwargs)
+        ax.figure.canvas.draw()  # maps numeric colours through the colormap
+        alphas = [a for c in ax.collections for a in c.get_facecolors()[:, 3]]
+        plt.close(ax.figure)
+        return alphas
+
+    def test_the_alpha_of_an_rgba_colour_is_kept(self, model: "MainModel") -> None:
+        """An RGBA colour keeps its own alpha when no alpha is set."""
+        alphas = self._drawn_alphas(model, lambda agent: {"color": (1, 0, 0, 0.4)})
+
+        assert alphas == pytest.approx([0.4, 0.4, 0.4])
+
+    def test_colour_values_on_a_colormap_are_opaque(self, model: "MainModel") -> None:
+        """Numeric colours, mapped through a colormap, are drawn opaque."""
+        alphas = self._drawn_alphas(
+            model, lambda agent: {"color": float(agent.unique_id)}
+        )
+
+        assert alphas == pytest.approx([1.0, 1.0, 1.0])
+
+    @pytest.mark.skipif(
+        _version_tuple(mesa.__version__) < (3, 3),
+        reason="mesa 3.1-3.2 refuse an alpha set in both places",
+    )
+    def test_the_call_alpha_wins_over_the_portrayal_alpha(
+        self, model: "MainModel"
+    ) -> None:
+        """``alpha=`` on the drawing call wins over the portrayal's, as in mesa 3.3."""
+        alphas = self._drawn_alphas(
+            model, lambda agent: {"color": "tab:red", "alpha": 0.5}, alpha=0.3
+        )
+
+        assert alphas == pytest.approx([0.3, 0.3, 0.3])
+
     def test_draw_orthogonal_grid_without_grid_lines(self, model: "MainModel") -> None:
         """Test draw_orthogonal_grid without grid lines."""
         import matplotlib.pyplot as plt
@@ -298,10 +344,15 @@ class TestFillAlphaPerAgent:
     """``_fill_alpha_per_agent`` covers both sides of mesa 3.5.3's change."""
 
     @staticmethod
-    def _arguments(alpha: list) -> dict:
+    def _arguments(alpha: list, colours: list | None = None) -> dict[str, Any]:
+        """Agent data for two agents, as ``collect_agent_data`` returns it."""
         import numpy as np
 
-        return {"s": np.asarray([25, 25]), "alpha": np.asarray(alpha)}
+        return {
+            "s": np.asarray([25, 25]),
+            "c": np.asarray(colours or ["tab:blue", "tab:blue"]),
+            "alpha": np.asarray(alpha),
+        }
 
     def test_leaves_everything_alone_before_mesa_353(self) -> None:
         """Up to mesa 3.5.2 an empty ``alpha`` must stay empty."""
@@ -328,6 +379,41 @@ class TestFillAlphaPerAgent:
 
         assert arguments["alpha"].tolist() == [0.3, 0.3]
         assert "alpha" not in kwargs
+
+    def test_takes_the_alpha_of_rgba_colours_since_mesa_353(self) -> None:
+        """Agents whose colour has an alpha get that alpha, others 1.0."""
+        colours = [(1.0, 0.0, 0.0, 0.4), (0.0, 0.0, 1.0, 1.0)]
+        arguments, kwargs = self._arguments([], colours), {}
+
+        _fill_alpha_per_agent(arguments, kwargs, needed=True)
+
+        assert arguments["alpha"].tolist() == pytest.approx([0.4, 1.0])
+
+    def test_colormap_values_get_the_default_since_mesa_353(self) -> None:
+        """Numeric colours carry no alpha of their own, so they get 1.0."""
+        arguments, kwargs = self._arguments([], [0.4, 0.7]), {}
+
+        _fill_alpha_per_agent(arguments, kwargs, needed=True)
+
+        assert arguments["alpha"].tolist() == [1.0, 1.0]
+
+    def test_the_call_alpha_replaces_portrayal_alphas_since_mesa_353(self) -> None:
+        """With an alpha in both places, the drawing call's wins, as up to 3.5.2."""
+        arguments, kwargs = self._arguments([0.5, 0.7]), {"alpha": 0.3}
+
+        _fill_alpha_per_agent(arguments, kwargs, needed=True)
+
+        assert arguments["alpha"].tolist() == [0.3, 0.3]
+        assert "alpha" not in kwargs
+
+    def test_leaves_both_alphas_alone_before_mesa_353(self) -> None:
+        """Up to mesa 3.5.2 an alpha in both places is passed on unchanged."""
+        arguments, kwargs = self._arguments([0.5, 0.7]), {"alpha": 0.3}
+
+        _fill_alpha_per_agent(arguments, kwargs, needed=False)
+
+        assert arguments["alpha"].tolist() == [0.5, 0.7]
+        assert kwargs == {"alpha": 0.3}
 
     def test_keeps_alphas_set_by_the_portrayal(self) -> None:
         """Agent-level alphas from the portrayal are never replaced."""
