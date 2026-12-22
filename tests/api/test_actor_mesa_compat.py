@@ -46,3 +46,11 @@ def test_actor_crs_can_be_reassigned(model: MainModel) -> None:
     actor.crs = "EPSG:3857"
 
     assert actor.crs.to_epsg() == 3857
+
+
+def test_actor_str_is_its_repr(model: MainModel) -> None:
+    """``str(actor)`` stays ABSESpy's form; mesa 3.5.2+ added its own."""
+    actor = model.agents.new(Actor, singleton=True)
+
+    assert str(actor) == repr(actor) == "<Actor [1]>"
+    assert f"{actor}" == "<Actor [1]>"

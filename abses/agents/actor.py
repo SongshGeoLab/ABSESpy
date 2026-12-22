@@ -254,6 +254,10 @@ class Actor(
         """Return a string representation of the actor."""
         return f"<{self.breed} [{self.unique_id}]>"
 
+    def __str__(self) -> str:
+        """Same as ``repr``, as before mesa 3.5.2 added its own ``__str__``."""
+        return repr(self)
+
     @property
     def geo_type(self) -> Optional[GeoType]:
         """The type of the geo info."""

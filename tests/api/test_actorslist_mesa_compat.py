@@ -9,6 +9,8 @@ compatible across mesa 3.1–3.5+.
 
 Building sets: since mesa 3.5, ``AgentSet`` methods that build a new set
 (``select``, ``groupby``) construct it as ``type(self)(agents, random)``.
+
+``str``: mesa 3.5.2 gave ``AgentSet`` its own ``__str__``.
 """
 
 from __future__ import annotations
@@ -121,3 +123,13 @@ def test_groupby_groups_actors(model) -> None:
     assert set(groups) == {"Farmer", "Trader"}
     assert set(groups["Farmer"]) == set(farmers)
     assert set(groups["Trader"]) == set(traders)
+
+
+def test_actorslist_str_is_its_repr(model) -> None:
+    """``str(actors)`` stays ABSESpy's form; mesa 3.5.2+ added its own."""
+    from abses.agents.sequences import ActorsList
+
+    _two_breeds(model)
+    everyone = ActorsList(model, model.agents)
+
+    assert str(everyone) == repr(everyone) == "<ActorsList: (3)Farmer; (2)Trader>"

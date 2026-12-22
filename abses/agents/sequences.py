@@ -93,6 +93,10 @@ class ActorsList(AgentSet, Generic[A]):
         results = [f"({len(v)}){k}" for k, v in self.to_dict().items()]
         return f"<ActorsList: {'; '.join(results)}>"
 
+    def __str__(self) -> str:
+        """Same as ``repr``, as before mesa 3.5.2 added its own ``__str__``."""
+        return repr(self)
+
     @overload
     def __getitem__(self, other: int) -> A: ...
 
