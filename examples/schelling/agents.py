@@ -8,7 +8,7 @@ This module showcases:
 - Integration with Mesa's spatial grid
 
 Note: This uses Mesa's native Agent class to demonstrate
-that ABSESpy MainModel is fully compatible with Mesa components.
+that ABSESpy MainModel can manage Mesa's own agents.
 """
 
 from typing import TYPE_CHECKING
