@@ -227,6 +227,21 @@ class TestDrawOrthogonalGrid:
 
     @pytest.mark.skipif(
         _version_tuple(mesa.__version__) < (3, 3),
+        reason="mesa 3.1-3.2 fail on an alpha set by only some portrayals",
+    )
+    def test_agents_draw_when_only_some_set_an_alpha(self, model: "MainModel") -> None:
+        """An alpha set by only some portrayals does not stop the drawing."""
+        alphas = self._drawn_alphas(
+            model,
+            lambda agent: {"color": "tab:red", "alpha": 0.5}
+            if agent.unique_id == 1
+            else {"color": "tab:red"},
+        )
+
+        assert len(alphas) == 3
+
+    @pytest.mark.skipif(
+        _version_tuple(mesa.__version__) < (3, 3),
         reason="mesa 3.1-3.2 refuse an alpha set in both places",
     )
     def test_the_call_alpha_wins_over_the_portrayal_alpha(
@@ -415,8 +430,19 @@ class TestFillAlphaPerAgent:
         assert arguments["alpha"].tolist() == [0.5, 0.7]
         assert kwargs == {"alpha": 0.3}
 
+    def test_alpha_set_by_only_some_portrayals_is_dropped_since_mesa_353(
+        self,
+    ) -> None:
+        """Fewer alphas than agents are dropped, as mesa up to 3.5.2 did."""
+        colours = [(1.0, 0.0, 0.0, 0.4), (0.0, 0.0, 1.0, 1.0)]
+        arguments, kwargs = self._arguments([0.5], colours), {}
+
+        _fill_alpha_per_agent(arguments, kwargs, needed=True)
+
+        assert arguments["alpha"].tolist() == pytest.approx([0.4, 1.0])
+
     def test_keeps_alphas_set_by_the_portrayal(self) -> None:
-        """Agent-level alphas from the portrayal are never replaced."""
+        """Alphas set by every portrayal stay when the call passes none."""
         arguments, kwargs = self._arguments([0.5, 0.7]), {}
 
         _fill_alpha_per_agent(arguments, kwargs, needed=True)

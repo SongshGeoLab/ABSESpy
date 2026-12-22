@@ -243,10 +243,12 @@ def _fill_alpha_per_agent(
 ) -> None:
     """Give every agent an alpha, if mesa's `_scatter` needs one per agent.
 
-    Matches what mesa 3.3 to 3.5.2 draw: an `alpha` passed to the drawing call
-    wins, so it is moved out of ``kwargs`` onto every agent. Otherwise alphas
-    set by the portrayal stay, and agents without one get their colour's own
-    alpha, or 1.0.
+    As mesa 3.3 to 3.5.2 draw it, an `alpha` passed to the drawing call wins:
+    it is moved out of ``kwargs`` onto every agent. Otherwise, if every
+    portrayal set an alpha, those stay (mesa 3.5.3+ draws them; earlier
+    versions ignored them). Else each agent gets its colour's own alpha, or
+    1.0, as up to 3.5.2; alphas set by only some portrayals cannot be matched
+    to their agents and are dropped, as up to 3.5.2.
     """
     if not needed:
         return
@@ -254,7 +256,7 @@ def _fill_alpha_per_agent(
     alpha = kwargs.pop("alpha", None)
     if alpha is not None:
         arguments["alpha"] = np.full(n_agents, alpha)
-    elif len(arguments["alpha"]) == 0:
+    elif len(arguments["alpha"]) != n_agents:
         arguments["alpha"] = _colour_alphas(arguments["c"], n_agents)
 
 
