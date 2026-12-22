@@ -883,7 +883,33 @@ class PatchModule(BaseModule, RasterLayer):
         cells = super().get_neighboring_cells(pos, moore, include_center, radius)
         return ActorsList(self.model, cells)
 
-    @functools.lru_cache(maxsize=1000)
+    @functools.cached_property
+    def _neighbor_cells_cache(
+        self,
+    ) -> Callable[[Coordinate, bool, bool, int, bool], Tuple[PatchCell, ...]]:
+        """Per-module LRU cache of neighbourhood lookups.
+
+        Living on the instance, the cache is no longer a class-level path
+        that holds every queried module (and its model) for the process.
+        """
+        return functools.lru_cache(maxsize=1000)(self._find_neighbor_cells)
+
+    def _find_neighbor_cells(
+        self,
+        indices: Coordinate,
+        moore: bool,
+        include_center: bool,
+        radius: int,
+        annular: bool,
+    ) -> Tuple[PatchCell, ...]:
+        """Find the cells around `indices`, as an immutable tuple for caching."""
+        row, col = indices
+        mask_arr = np.zeros(self.shape2d, dtype=bool)
+        mask_arr[row, col] = True
+        mask_arr = get_buffer(mask_arr, radius=radius, moor=moore, annular=annular)
+        mask_arr[row, col] = include_center
+        return tuple(self.array_cells[mask_arr])
+
     def get_neighboring_by_indices(
         self,
         indices: Coordinate,
@@ -911,14 +937,13 @@ class PatchModule(BaseModule, RasterLayer):
                 Default is False.
 
         Returns:
-            An `ActorsList` of neighboring cells.
+            A new `ActorsList` of neighboring cells on every call, so
+            modifying it in place does not affect later lookups.
         """
-        row, col = indices
-        mask_arr = np.zeros(self.shape2d, dtype=bool)
-        mask_arr[row, col] = True
-        mask_arr = get_buffer(mask_arr, radius=radius, moor=moore, annular=annular)
-        mask_arr[row, col] = include_center
-        return ActorsList(self.model, self.array_cells[mask_arr])
+        cells = self._neighbor_cells_cache(
+            indices, moore, include_center, radius, annular
+        )
+        return ActorsList(self.model, cells)
 
     def indices_out_of_bounds(self, pos: Coordinate) -> bool:
         """
