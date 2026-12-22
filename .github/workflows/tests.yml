@@ -125,7 +125,7 @@ jobs:
       matrix:
         include:
           - variant: min-supported
-            install_cmd: 'uv pip install "mesa==3.1.0" "mesa-geo==0.9.1"'
+            install_cmd: 'uv pip install "mesa==3.1.3" "mesa-geo==0.9.1"'
           - variant: latest-upstream
             install_cmd: "uv pip install -U mesa mesa-geo"
 
