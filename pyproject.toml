@@ -36,7 +36,7 @@ classifiers = [
 dependencies = [
     "netcdf4>=1.6",
     "hydra-core>=1.3,<1.4",
-    "mesa>=3.2.0",
+    "mesa>=3.1.3",
     "mesa-geo>=0.9.1",
     "xarray>=2023",
     "fiona>1.8",
