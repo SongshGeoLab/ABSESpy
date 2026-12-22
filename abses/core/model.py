@@ -120,10 +120,11 @@ class MainModel(Model, BaseStateManager):
             AssertionError: If human_class or nature_class are not valid subclasses.
         """
         self._names: Set[str] = set()
-        # mesa 3.5.2+ reads `model.time` inside `Model.__init__`, before the
-        # TimeDriver below exists; until then it is mesa's start time.
-        self._time: TimeDriver = 0.0
+        # See "Where ABSESpy's clock meets mesa's" below for these three lines.
+        self._step_body = self.step
+        self._time: TimeDriver = 0.0  # mesa's start time, until the TimeDriver
         Model.__init__(self, seed=seed, rng=rng)
+        self.step = self._step_and_tick
         BaseStateManager.__init__(self)
         # Cells are not mesa `Agent`s, so they need their own ID allocator.
         # Counting *down* keeps them disjoint from mesa's agent IDs, which
@@ -483,6 +484,31 @@ class MainModel(Model, BaseStateManager):
 
     space = nature
 
+    # ---- Where ABSESpy's clock meets mesa's ---------------------------------
+    # In ABSESpy, `model.time` is the TimeDriver and `model.steps` advances it.
+    # mesa has its own clock under the same name: a counter its `step` wrapper
+    # bumps up to 3.4, and since 3.5 the float that drives its event list. So
+    # that mesa's clock never drives ABSESpy's, on every mesa version:
+    #
+    # - `__init__` keeps the user's `step` before `Model.__init__` wraps it,
+    #   and afterwards replaces mesa's wrapper with `_step_and_tick`;
+    # - until the TimeDriver exists, `_time` holds mesa's start time 0.0,
+    #   because mesa 3.5.2+ reads `model.time` inside `Model.__init__`;
+    # - the `time` setter ignores mesa's writes.
+    #
+    # mesa's event scheduling (`schedule_event`, `run_for`, ...) therefore does
+    # not work on a MainModel.
+
+    def _step_and_tick(self, *args: Any, **kwargs: Any) -> None:
+        """Run one model step: advance the clock, then call the user's `step`.
+
+        This is what mesa's own `step` wrapper did up to 3.4. Since 3.5 mesa
+        advances its float `time` through its event list instead, which cannot
+        drive the TimeDriver, so ABSESpy wraps `step` itself on every version.
+        """
+        self.steps += 1  # advances the TimeDriver, see the `steps` setter
+        self._step_body(*args, **kwargs)
+
     @property
     def time(self) -> TimeDriver:
         """The time driver & controller"""
@@ -490,16 +516,14 @@ class MainModel(Model, BaseStateManager):
 
     @time.setter
     def time(self, value: Any) -> None:
-        """Set the time driver (no-op for safety, prevents Mesa from overwriting).
+        """Ignore mesa's writes to its own clock, keeping the TimeDriver.
 
-        Mesa 3.4.0+ tries to set self.time = 0.0 in __init__ and self.time += 1 in step().
-        This setter ignores those attempts to preserve our TimeDriver.
+        mesa sets `self.time = 0.0` in `__init__`; its `step` wrapper (3.4) or
+        its event list (3.5+) also writes to it.
 
         Args:
             value: Value to set (ignored, can be TimeDriver, float, or any type).
         """
-        # Ignore all attempts to set time - we manage it ourselves via _time
-        pass
 
     @property
     def params(self) -> DictConfig:
