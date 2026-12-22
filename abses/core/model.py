@@ -120,9 +120,12 @@ class MainModel(Model, BaseStateManager):
             AssertionError: If human_class or nature_class are not valid subclasses.
         """
         self._names: Set[str] = set()
-        # See "Where ABSESpy's clock meets mesa's" below for these three lines.
+        # Setting `_step_body` and `_time` before `Model.__init__`, and `step`
+        # right after it: see "Where ABSESpy's clock meets mesa's" below.
         self._step_body = self.step
-        self._time: TimeDriver = 0.0  # mesa's start time, until the TimeDriver
+        # mesa's start time, read inside `Model.__init__`; the TimeDriver
+        # replaces it further down.
+        self._time: TimeDriver | float = 0.0
         Model.__init__(self, seed=seed, rng=rng)
         self.step = self._step_and_tick
         BaseStateManager.__init__(self)
@@ -522,7 +525,8 @@ class MainModel(Model, BaseStateManager):
     @property
     def time(self) -> TimeDriver:
         """The time driver & controller"""
-        return self._time
+        # A float only while `Model.__init__` runs, see `__init__`.
+        return self._time  # type: ignore[return-value]
 
     @time.setter
     def time(self, value: Any) -> None:
@@ -534,6 +538,8 @@ class MainModel(Model, BaseStateManager):
         Args:
             value: Value to set (ignored, can be TimeDriver, float, or any type).
         """
+        # Ignore all attempts to set time - we manage it ourselves via _time
+        pass
 
     @property
     def params(self) -> DictConfig:
