@@ -424,10 +424,13 @@ class TestFillAlphaPerAgent:
         assert arguments["alpha"].tolist() == [0.5, 0.7]
 
 
-@pytest.mark.parametrize(
-    "version, expected",
-    [("3.5.3", (3, 5, 3)), ("3.5.3rc1", (3, 5, 3)), ("3.10", (3, 10, 0))],
-)
-def test_version_tuple(version: str, expected: tuple) -> None:
-    """mesa's version string is compared as numbers."""
-    assert _version_tuple(version) == expected
+class TestVersionTuple:
+    """``_version_tuple`` parses mesa's version string."""
+
+    @pytest.mark.parametrize(
+        "version, expected",
+        [("3.5.3", (3, 5, 3)), ("3.5.3rc1", (3, 5, 3)), ("3.10", (3, 10, 0))],
+    )
+    def test_version_tuple(self, version: str, expected: tuple) -> None:
+        """mesa's version string is compared as numbers."""
+        assert _version_tuple(version) == expected

@@ -34,6 +34,7 @@ class _SafetyNature(BaseNature):
     MAX_ROUNDS = 50
 
     def step(self) -> None:
+        """Count the rounds and stop the model after ``MAX_ROUNDS``."""
         self.rounds = getattr(self, "rounds", 0) + 1
         if self.rounds > self.MAX_ROUNDS:
             self.model.running = False
@@ -43,15 +44,19 @@ class _RecordingModel(MainModel):
     """Records the order in which the model's hooks are called."""
 
     def initialize(self) -> None:
+        """Start with no calls recorded."""
         self.calls: List[str] = []
 
     def setup(self) -> None:
+        """Record the setup."""
         self.calls.append("setup")
 
     def step(self) -> None:
+        """Record a step with the tick it sees."""
         self.calls.append(f"step@{self.time.tick}")
 
     def end(self) -> None:
+        """Record the end."""
         self.calls.append("end")
 
 
@@ -110,11 +115,17 @@ def test_agents_step_with_the_model() -> None:
     seen: List[int] = []
 
     class Walker(Actor):
+        """Records the tick it sees when stepped."""
+
         def step(self) -> None:
+            """Record the tick."""
             seen.append(self.time.tick)
 
     class WalkingModel(MainModel):
+        """Steps every actor on each model step."""
+
         def step(self) -> None:
+            """Step the actors in random order."""
             self.agents.shuffle_do("step")
 
     walking = WalkingModel()
@@ -130,11 +141,15 @@ def test_a_step_set_on_the_instance_before_init_is_the_one_run() -> None:
     calls: List[int] = []
 
     class CustomStep(MainModel):
-        def __init__(self, **kwargs) -> None:
+        """Sets its ``step`` on the instance before ``MainModel.__init__``."""
+
+        def __init__(self, **kwargs: Any) -> None:
+            """Bind ``custom_step`` as ``step``, then create the model."""
             self.step = self.custom_step
             super().__init__(**kwargs)
 
         def custom_step(self) -> None:
+            """Record the tick."""
             calls.append(self.time.tick)
 
     model = CustomStep()
@@ -148,8 +163,11 @@ def test_a_static_step_is_run() -> None:
     calls: List[str] = []
 
     class StaticStep(MainModel):
+        """Has a static ``step``."""
+
         @staticmethod
         def step() -> None:
+            """Record the call."""
             calls.append("step")
 
     model = StaticStep()
@@ -175,6 +193,7 @@ class _Counted(Actor):
     """An actor with a value for mesa's DataCollector to report."""
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
+        """Create the actor with a size of 1."""
         super().__init__(*args, **kwargs)
         self.size = 1
 

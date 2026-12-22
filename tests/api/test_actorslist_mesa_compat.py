@@ -16,8 +16,14 @@ Building sets: since mesa 3.5, ``AgentSet`` methods that build a new set
 from __future__ import annotations
 
 import typing
+from typing import TYPE_CHECKING
 
 from mesa.agent import AgentSet
+
+if TYPE_CHECKING:
+    from abses import MainModel
+    from abses.agents.actor import Actor
+    from abses.agents.sequences import ActorsList
 
 
 def test_actorslist_subclasses_agentset() -> None:
@@ -43,14 +49,21 @@ def test_agentset_first_in_bases() -> None:
     assert ActorsList.__bases__[0] is AgentSet
 
 
-def _two_breeds(model):
+def _two_breeds(
+    model: MainModel,
+) -> tuple[type[Actor], type[Actor], ActorsList[Actor], ActorsList[Actor]]:
+    """Create three farmers with wealth 0, 1, 2 and two traders.
+
+    Returns:
+        The two breeds, then the farmers and the traders.
+    """
     from abses.agents.actor import Actor
 
     class Farmer(Actor):
-        pass
+        """A breed of actor with a ``wealth``."""
 
     class Trader(Actor):
-        pass
+        """Another breed of actor."""
 
     farmers = model.agents.new(Farmer, num=3)
     traders = model.agents.new(Trader, num=2)
@@ -59,7 +72,9 @@ def _two_breeds(model):
     return Farmer, Trader, farmers, traders
 
 
-def test_select_returns_an_actorslist_with_the_matching_actors(model) -> None:
+def test_select_returns_an_actorslist_with_the_matching_actors(
+    model: MainModel,
+) -> None:
     """``select`` keeps the ActorsList type and picks the right members."""
     from abses.agents.sequences import ActorsList
 
@@ -71,7 +86,7 @@ def test_select_returns_an_actorslist_with_the_matching_actors(model) -> None:
     assert set(rich) == {farmers[1], farmers[2]}
 
 
-def test_select_inplace_keeps_only_the_matching_actors(model) -> None:
+def test_select_inplace_keeps_only_the_matching_actors(model: MainModel) -> None:
     """``inplace=True`` narrows the list itself and returns the selection."""
     _, _, farmers, _ = _two_breeds(model)
     rich = {farmers[1], farmers[2]}
@@ -82,7 +97,7 @@ def test_select_inplace_keeps_only_the_matching_actors(model) -> None:
     assert set(selected) == rich
 
 
-def test_select_by_agent_type_and_at_most(model) -> None:
+def test_select_by_agent_type_and_at_most(model: MainModel) -> None:
     """``agent_type`` and ``at_most`` filter as before."""
     from abses.agents.sequences import ActorsList
 
@@ -96,7 +111,7 @@ def test_select_by_agent_type_and_at_most(model) -> None:
     assert len(first_two) == 2
 
 
-def test_to_dict_groups_actors_by_breed(model) -> None:
+def test_to_dict_groups_actors_by_breed(model: MainModel) -> None:
     """``to_dict`` returns one ActorsList per breed."""
     from abses.agents.sequences import ActorsList
 
@@ -111,7 +126,7 @@ def test_to_dict_groups_actors_by_breed(model) -> None:
     assert set(by_breed["Trader"]) == set(traders)
 
 
-def test_groupby_groups_actors(model) -> None:
+def test_groupby_groups_actors(model: MainModel) -> None:
     """mesa's ``groupby`` works on an ActorsList and keeps every actor."""
     from abses.agents.sequences import ActorsList
 
@@ -125,7 +140,7 @@ def test_groupby_groups_actors(model) -> None:
     assert set(groups["Trader"]) == set(traders)
 
 
-def test_actorslist_str_is_its_repr(model) -> None:
+def test_actorslist_str_is_its_repr(model: MainModel) -> None:
     """``str(actors)`` stays ABSESpy's form; mesa 3.5.2+ added its own."""
     from abses.agents.sequences import ActorsList
 

@@ -10,6 +10,8 @@ bases and failed with ``BaseModelElement.__init__() missing ... 'model'``.
 
 from __future__ import annotations
 
+from typing import Any
+
 from abses import Actor, MainModel
 
 
@@ -28,7 +30,10 @@ def test_customized_actor_keeps_its_init(model: MainModel) -> None:
     """A subclass with its own ``__init__`` arguments still constructs."""
 
     class Farmer(Actor):
-        def __init__(self, *args, wealth: int = 0, **kwargs) -> None:
+        """An actor with its own ``__init__`` argument."""
+
+        def __init__(self, *args: Any, wealth: int = 0, **kwargs: Any) -> None:
+            """Take ``wealth`` on top of Actor's own arguments."""
             super().__init__(*args, **kwargs)
             self.wealth = wealth
 
