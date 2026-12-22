@@ -10,7 +10,7 @@ before ``MainModel`` has created its ``TimeDriver``.
 
 from __future__ import annotations
 
-import re
+import numbers
 from typing import Any, List
 
 import mesa
@@ -20,6 +20,7 @@ from mesa.datacollection import DataCollector
 
 from abses import Actor, BaseNature, MainModel
 from abses.core.time_driver import TimeDriver
+from abses.viz.solara import _version_tuple
 
 YEARLY = {"time": {"start": "2000-01-01", "years": 1}}
 
@@ -177,16 +178,9 @@ def test_a_static_step_is_run() -> None:
     assert model.time.tick == 1
 
 
-def _mesa_version() -> tuple[int, ...]:
-    """Major, minor and patch of the installed mesa, as integers."""
-    match = re.match(r"(\d+)\.(\d+)(?:\.(\d+))?", mesa.__version__)
-    assert match is not None, mesa.__version__
-    return tuple(int(n) for n in match.groups(default="0"))
-
-
 # Since mesa 3.4.1, mesa's own DataCollector keys what it records by
 # `model.time`, which on a MainModel is the TimeDriver, not a float.
-MESA_DATACOLLECTOR_WORKS = _mesa_version() < (3, 4, 1)
+MESA_DATACOLLECTOR_WORKS = _version_tuple(mesa.__version__) < (3, 4, 1)
 
 
 class _Counted(Actor):
@@ -237,15 +231,23 @@ class TestMesaDataCollector:
             _collect_three_steps(agent_reporters={"size": "size"})
 
     @pytest.mark.skipif(MESA_DATACOLLECTOR_WORKS, reason="mesa <= 3.4.0")
-    def test_model_reports_record_the_time_wrongly_since_mesa_341(self) -> None:
-        """Since mesa 3.4.1 model reports collect, but not when they were taken.
+    def test_model_reports_collect_without_error_since_mesa_341(self) -> None:
+        """Since mesa 3.4.1 model reports still collect their values.
 
-        Every collection records the same TimeDriver object, not the step.
+        They are recorded under `model.time`, though, which is not when they
+        were taken: see `test_model_time_is_not_a_number`.
         """
         collector = _collect_three_steps(model_reporters={"n": lambda m: len(m.agents)})
 
         assert collector.get_model_vars_dataframe()["n"].tolist() == [4, 4, 4]
-        times = collector._collection_steps
-        assert len(times) == 3
-        assert all(isinstance(t, TimeDriver) for t in times)
-        assert len({id(t) for t in times}) == 1
+
+    def test_model_time_is_not_a_number(self) -> None:
+        """The root cause: on a MainModel, `model.time` is not a number.
+
+        mesa's DataCollector, since 3.4.1, records by `model.time`.
+        """
+        model = MainModel(seed=1)
+        model.step()
+
+        assert isinstance(model.time, TimeDriver)
+        assert not isinstance(model.time, numbers.Real)
