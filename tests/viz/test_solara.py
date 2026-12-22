@@ -230,7 +230,10 @@ class TestDrawOrthogonalGrid:
         reason="mesa 3.1-3.2 fail on an alpha set by only some portrayals",
     )
     def test_agents_draw_when_only_some_set_an_alpha(self, model: "MainModel") -> None:
-        """An alpha set by only some portrayals does not stop the drawing."""
+        """An alpha set by only some portrayals is dropped, as up to mesa 3.5.2.
+
+        Every agent is drawn, with its colour's own alpha (1.0 here).
+        """
         alphas = self._drawn_alphas(
             model,
             lambda agent: {"color": "tab:red", "alpha": 0.5}
@@ -238,7 +241,7 @@ class TestDrawOrthogonalGrid:
             else {"color": "tab:red"},
         )
 
-        assert len(alphas) == 3
+        assert alphas == pytest.approx([1.0, 1.0, 1.0])
 
     @pytest.mark.skipif(
         _version_tuple(mesa.__version__) < (3, 3),
