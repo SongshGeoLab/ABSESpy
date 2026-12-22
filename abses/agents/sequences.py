@@ -97,6 +97,16 @@ class ActorsList(AgentSet, Generic[A]):
         """Same as ``repr``, as before mesa 3.5.2 added its own ``__str__``."""
         return repr(self)
 
+    def _from_iterable(self, it: Iterable[A]) -> ActorsList[A]:
+        """Build the result of a set operator (``&``, ``|``, ``-``, ``^``).
+
+        The ``collections.abc.Set`` mixins build these results with
+        ``cls(it)`` (and mesa 3.5 with ``type(self)(it, self.random)``), which
+        would pass the actors where ``ActorsList`` expects the model. The
+        result is bound to this list's model instead.
+        """
+        return ActorsList(self._model, it)
+
     @overload
     def __getitem__(self, other: int) -> A: ...
 
