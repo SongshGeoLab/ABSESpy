@@ -120,6 +120,9 @@ class MainModel(Model, BaseStateManager):
             AssertionError: If human_class or nature_class are not valid subclasses.
         """
         self._names: Set[str] = set()
+        # mesa 3.5.2+ reads `model.time` inside `Model.__init__`, before the
+        # TimeDriver below exists; until then it is mesa's start time.
+        self._time: TimeDriver = 0.0
         Model.__init__(self, seed=seed, rng=rng)
         BaseStateManager.__init__(self)
         # Cells are not mesa `Agent`s, so they need their own ID allocator.
