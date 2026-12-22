@@ -160,6 +160,11 @@ class PatchModule(BaseModule, RasterLayer):
             width: Width of the raster in cells.
             height: Height of the raster in cells.
             **kwargs: Additional arguments passed to RasterLayer initialization.
+
+        Raises:
+            TypeError: If `shape` is given with a `resolution` that is not a
+                single number.
+            ValueError: If `shape` is given together with `width` or `height`.
         """
         # Initialize BaseModule
         BaseModule.__init__(self, model, name=name)
@@ -248,8 +253,17 @@ class PatchModule(BaseModule, RasterLayer):
 
         elif shape is not None:
             # Create from resolution and shape
-            assert isinstance(resolution, (int, float))
-            assert width is None and height is None
+            if not isinstance(resolution, (int, float)):
+                raise TypeError(
+                    "Creating a module from `shape` needs a single int or "
+                    f"float as `resolution`, got {resolution!r} "
+                    f"({type(resolution).__name__})."
+                )
+            if width is not None or height is not None:
+                raise ValueError(
+                    "`shape` already sets the module size; do not also pass "
+                    f"`width` ({width}) or `height` ({height})."
+                )
             height, width = shape
             if crs is None:
                 crs = DEFAULT_CRS  # Already normalized
@@ -482,10 +496,18 @@ class PatchModule(BaseModule, RasterLayer):
 
         Returns:
             2D numpy.ndarray data of the variable.
+
+        Raises:
+            TypeError: If the dynamic variable returns neither a numpy array
+                nor an xarray object.
         """
         # 获取动态变量，及其附加属性
         array = super().dynamic_var(attr_name)
-        assert isinstance(array, (np.ndarray, xr.DataArray, xr.Dataset))
+        if not isinstance(array, (np.ndarray, xr.DataArray, xr.Dataset)):
+            raise TypeError(
+                f"Dynamic variable '{attr_name}' must return a numpy array, "
+                f"xarray DataArray or Dataset, got {type(array).__name__}."
+            )
         kwargs = super().dynamic_variables[attr_name].attrs
         # 将矩阵转换为三维，并更新空间数据
         self.apply_raster(array, attr_name=attr_name, **kwargs)
@@ -800,6 +822,10 @@ class PatchModule(BaseModule, RasterLayer):
 
         Returns:
             A 3D array of attribute.
+
+        Raises:
+            ValueError: If `attr_name` does not exist, or if it is None and
+                the module has no attribute at all.
         """
         if attr_name in self.dynamic_variables and update:
             return self.dynamic_var(attr_name=attr_name).reshape(self.shape3d)
@@ -809,7 +835,8 @@ class PatchModule(BaseModule, RasterLayer):
                 f"Choose from {self.attributes}, or set `attr_name` to `None` to retrieve all."
             )
         if attr_name is None:
-            assert bool(self.attributes), "No attribute available."
+            if not self.attributes:
+                raise ValueError(f"No attribute available in {self.name}.")
             attr_names = self.attributes
         else:
             attr_names = {attr_name}
@@ -856,7 +883,33 @@ class PatchModule(BaseModule, RasterLayer):
         cells = super().get_neighboring_cells(pos, moore, include_center, radius)
         return ActorsList(self.model, cells)
 
-    @functools.lru_cache(maxsize=1000)
+    @functools.cached_property
+    def _neighbor_cells_cache(
+        self,
+    ) -> Callable[[Coordinate, bool, bool, int, bool], Tuple[PatchCell, ...]]:
+        """Per-module LRU cache of neighbourhood lookups.
+
+        Living on the instance, the cache is no longer a class-level path
+        that holds every queried module (and its model) for the process.
+        """
+        return functools.lru_cache(maxsize=1000)(self._find_neighbor_cells)
+
+    def _find_neighbor_cells(
+        self,
+        indices: Coordinate,
+        moore: bool,
+        include_center: bool,
+        radius: int,
+        annular: bool,
+    ) -> Tuple[PatchCell, ...]:
+        """Find the cells around `indices`, as an immutable tuple for caching."""
+        row, col = indices
+        mask_arr = np.zeros(self.shape2d, dtype=bool)
+        mask_arr[row, col] = True
+        mask_arr = get_buffer(mask_arr, radius=radius, moor=moore, annular=annular)
+        mask_arr[row, col] = include_center
+        return tuple(self.array_cells[mask_arr])
+
     def get_neighboring_by_indices(
         self,
         indices: Coordinate,
@@ -884,14 +937,13 @@ class PatchModule(BaseModule, RasterLayer):
                 Default is False.
 
         Returns:
-            An `ActorsList` of neighboring cells.
+            A new `ActorsList` of neighboring cells on every call, so
+            modifying it in place does not affect later lookups.
         """
-        row, col = indices
-        mask_arr = np.zeros(self.shape2d, dtype=bool)
-        mask_arr[row, col] = True
-        mask_arr = get_buffer(mask_arr, radius=radius, moor=moore, annular=annular)
-        mask_arr[row, col] = include_center
-        return ActorsList(self.model, self.array_cells[mask_arr])
+        cells = self._neighbor_cells_cache(
+            indices, moore, include_center, radius, annular
+        )
+        return ActorsList(self.model, cells)
 
     def indices_out_of_bounds(self, pos: Coordinate) -> bool:
         """
