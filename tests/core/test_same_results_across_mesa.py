@@ -16,25 +16,17 @@ They were the same on Python 3.11 to 3.13 and mesa 3.2.0 to 3.5.5. On mesa
 
 from __future__ import annotations
 
-import re
 from typing import Any
 
 import mesa
 import pytest
 
 from abses import Actor, MainModel
+from abses.viz.solara import _version_tuple
 from examples.wolf_sheep.model import Grass, Sheep, Wolf, WolfSheepModel
 
-
-def _mesa_version() -> tuple[int, ...]:
-    """Major, minor and patch of the installed mesa, as integers."""
-    match = re.match(r"(\d+)\.(\d+)(?:\.(\d+))?", mesa.__version__)
-    assert match is not None, mesa.__version__
-    return tuple(int(n) for n in match.groups(default="0"))
-
-
 pytestmark = pytest.mark.skipif(
-    _mesa_version() < (3, 2),
+    _version_tuple(mesa.__version__) < (3, 2),
     reason="seeded runs are not reproducible on mesa 3.1",
 )
 
@@ -86,9 +78,9 @@ class _Member(Actor):
 def actorslist_fingerprint(rounds: int = 5) -> list[list[int]]:
     """Draw from an ActorsList with a fixed seed and record the ids drawn.
 
-    Each round shuffles, selects ``at_most`` a share, groups, and chooses
-    at random, so every way an ActorsList consumes the random generator is
-    covered.
+    Each round shuffles and chooses at random, which consume the random
+    generator, and selects ``at_most`` a share and groups, which must not:
+    if they did, the draws after them would change.
 
     Returns:
         One list of ids per draw, in the order the draws were made.
@@ -108,6 +100,11 @@ def actorslist_fingerprint(rounds: int = 5) -> list[list[int]]:
 
 
 # Pinned from a run on mesa 3.3.0; identical on the versions listed above.
+# If a change to the example or to ABSESpy alters the random draws on
+# purpose, recompute these by printing `wolf_sheep_fingerprint()` and
+# `actorslist_fingerprint()` on the code before that change with mesa 3.4.0,
+# check they still match the pinned values, then replace them with the output
+# on the changed code.
 WOLF_SHEEP_TRAJECTORY = [
     [1, 5, 21, 17],
     [2, 5, 21, 33],
