@@ -6,7 +6,7 @@
 | python        | ">=3.11,<3.14"    | Core programming language used for development        |
 | netcdf4       | ">=1.6"           | To read and write NetCDF and HDF5 files               |
 | hydra-core    | ">=1.3,<1.4"      | For managing application configurations               |
-| mesa          | ">=3.1.0"         | Agent-based scheduling and core utilities             |
+| mesa          | ">=3.2.0"         | Agent-based scheduling and core utilities             |
 | mesa-geo      | ">=0.9.1"         | Spatially explicit layers and raster support          |
 | xarray        | ">=2023"          | To work with labelled multi-dimensional arrays        |
 | fiona         | ">1.8"            | For reading and writing vector data (shapefiles, etc) |
