@@ -120,7 +120,14 @@ class MainModel(Model, BaseStateManager):
             AssertionError: If human_class or nature_class are not valid subclasses.
         """
         self._names: Set[str] = set()
+        # Setting `_step_body` and `_time` before `Model.__init__`, and `step`
+        # right after it: see "Where ABSESpy's clock meets mesa's" below.
+        self._step_body = self.step
+        # mesa's start time, read inside `Model.__init__`; the TimeDriver
+        # replaces it further down.
+        self._time: TimeDriver | float = 0.0
         Model.__init__(self, seed=seed, rng=rng)
+        self.step = self._step_and_tick
         BaseStateManager.__init__(self)
         # Cells are not mesa `Agent`s, so they need their own ID allocator.
         # Counting *down* keeps them disjoint from mesa's agent IDs, which
@@ -480,17 +487,59 @@ class MainModel(Model, BaseStateManager):
 
     space = nature
 
+    # ---- Where ABSESpy's clock meets mesa's ---------------------------------
+    # In ABSESpy, `model.time` is the TimeDriver and `model.steps` advances it.
+    # mesa has its own clock under the same name: a counter its `step` wrapper
+    # bumps up to 3.4, and since 3.5 the float that drives its event list. So
+    # that mesa's clock never drives ABSESpy's, on every mesa version:
+    #
+    # - `__init__` keeps the user's `step` before `Model.__init__` wraps it,
+    #   and afterwards replaces mesa's wrapper with `_step_and_tick`;
+    # - until the TimeDriver exists, `_time` holds mesa's start time 0.0,
+    #   because mesa 3.5.2+ reads `model.time` inside `Model.__init__`;
+    # - the `time` setter ignores mesa's writes.
+    #
+    # Known limitation: mesa components that use `model.time` as a float clock
+    # therefore do not work on a MainModel:
+    #
+    # - mesa's own `DataCollector`, since mesa 3.4.1, which keys its records by
+    #   `model.time`: with agent reporters `collect` raises `TypeError:
+    #   unhashable type: 'TimeDriver'`; with model reporters only, it records
+    #   the same TimeDriver object as the time of every collection. Use
+    #   ABSESpy's own `model.datacollector` instead, which works on every mesa;
+    # - mesa's event scheduling (`schedule_event`, `schedule_recurring`,
+    #   `run_for`, `run_until`), added in mesa 3.5;
+    # - from reading mesa 3.5's source only, not run: the experimental data
+    #   recorders and the DEVS simulator, which observe or write `model.time`.
+    #
+    # Also a known limitation, but unrelated to the clock: `mesa.batch_run`,
+    # since mesa 3.4.1, which reads private fields of mesa's DataCollector
+    # (such as `_agenttype_records`) from `model.datacollector`. ABSESpy's
+    # collector has no such fields, so it raises `AttributeError`. Use
+    # ABSESpy's `Experiment.batch_run` instead.
+
+    def _step_and_tick(self, *args: Any, **kwargs: Any) -> None:
+        """Run one model step: advance the clock, then call the user's `step`.
+
+        This is what mesa's own `step` wrapper did up to 3.4. Since 3.5 mesa
+        advances its float `time` through its event list instead, which cannot
+        drive the TimeDriver, so ABSESpy wraps `step` itself on every version.
+        """
+        self.steps += 1  # advances the TimeDriver, see the `steps` setter
+        self._step_body(*args, **kwargs)
+
     @property
     def time(self) -> TimeDriver:
         """The time driver & controller"""
-        return self._time
+        # A float only while `Model.__init__` runs, see `__init__`.
+        return self._time  # type: ignore[return-value]
 
     @time.setter
     def time(self, value: Any) -> None:
-        """Set the time driver (no-op for safety, prevents Mesa from overwriting).
+        """Ignore mesa's writes to its own clock, keeping the TimeDriver.
 
-        Mesa 3.4.0+ tries to set self.time = 0.0 in __init__ and self.time += 1 in step().
-        This setter ignores those attempts to preserve our TimeDriver.
+        mesa sets `self.time = 0.0` in `__init__`; its `step` wrapper (3.4) or
+        its event list (3.5+) also writes to it.
 
         Args:
             value: Value to set (ignored, can be TimeDriver, float, or any type).

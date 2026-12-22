@@ -6,15 +6,17 @@
 # Website: https://cv.songshgeo.com/
 
 import contextlib
+import re
 import warnings
 from typing import Any, Callable
 
 import matplotlib.pyplot as plt
+import mesa
 import numpy as np
 import solara
 from matplotlib.axes import Axes
 from matplotlib.cm import ScalarMappable
-from matplotlib.colors import LinearSegmentedColormap, Normalize, to_rgba
+from matplotlib.colors import LinearSegmentedColormap, Normalize, to_rgba, to_rgba_array
 from matplotlib.figure import Figure
 from mesa.visualization.mpl_space_drawing import _scatter
 from mesa.visualization.utils import update_counter
@@ -205,6 +207,59 @@ def collect_agent_data(
     return result
 
 
+def _version_tuple(version: str) -> tuple[int, ...]:
+    """Major, minor and patch of a version string: ``"3.5.3rc1"`` -> (3, 5, 3)."""
+    match = re.match(r"(\d+)\.(\d+)(?:\.(\d+))?", version)
+    return tuple(int(n) for n in match.groups(default="0")) if match else ()
+
+
+# mesa's private `_scatter` changed how it treats the agent-level `alpha`. Up
+# to 3.5.2 it is dropped, so the colour's own alpha, or an `alpha` passed to
+# the drawing call, applies. Since 3.5.3 it indexes `alpha` per agent, as
+# mesa's own `collect_agent_data` always fills it, and also passes it to
+# `ax.scatter` next to the call's `alpha`.
+_SCATTER_NEEDS_ALPHA_PER_AGENT = _version_tuple(mesa.__version__) >= (3, 5, 3)
+
+
+def _colour_alphas(colours: np.ndarray, n_agents: int) -> np.ndarray:
+    """The alpha of each agent's colour; 1.0 where the colour has none.
+
+    Numeric colours are mapped through a colormap and carry no alpha.
+    """
+    opaque = np.ones(n_agents)
+    if colours.ndim == 1 and np.issubdtype(colours.dtype, np.number):
+        return opaque
+    try:
+        alphas = to_rgba_array(colours)[:, 3]
+    except (TypeError, ValueError):
+        return opaque
+    return alphas if len(alphas) == n_agents else opaque
+
+
+def _fill_alpha_per_agent(
+    arguments: dict[str, Any],
+    kwargs: dict[str, Any],
+    needed: bool = _SCATTER_NEEDS_ALPHA_PER_AGENT,
+) -> None:
+    """Give every agent an alpha, if mesa's `_scatter` needs one per agent.
+
+    As mesa 3.3 to 3.5.2 draw it, an `alpha` passed to the drawing call wins:
+    it is moved out of ``kwargs`` onto every agent. Otherwise, if every
+    portrayal set an alpha, those stay (mesa 3.5.3+ draws them; earlier
+    versions ignored them). Else each agent gets its colour's own alpha, or
+    1.0, as up to 3.5.2; alphas set by only some portrayals cannot be matched
+    to their agents and are dropped, as up to 3.5.2.
+    """
+    if not needed:
+        return
+    n_agents = len(arguments["s"])
+    alpha = kwargs.pop("alpha", None)
+    if alpha is not None:
+        arguments["alpha"] = np.full(n_agents, alpha)
+    elif len(arguments["alpha"]) != n_agents:
+        arguments["alpha"] = _colour_alphas(arguments["c"], n_agents)
+
+
 def draw_orthogonal_grid(
     space: PatchModule,
     agent_portrayal: Callable,
@@ -237,6 +292,7 @@ def draw_orthogonal_grid(
     arguments = collect_agent_data(space, agent_portrayal, size=s_default)
 
     # plot the agents
+    _fill_alpha_per_agent(arguments, kwargs)
     _scatter(ax, arguments, **kwargs)
 
     # further styling

@@ -97,7 +97,8 @@ class Schelling(MainModel):
         - agents.shuffle_do(): Random activation of agents
         - random: Integrated random number generator
         - p (params): Convenient parameter access
-        - Mesa integration: Compatible with Mesa's grid and datacollection
+        - Data collection: ABSESpy's own datacollector (mesa's DataCollector
+          works on a MainModel only up to mesa 3.4.0)
     """
 
     def initialize(self) -> None:

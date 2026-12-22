@@ -23,6 +23,7 @@ from typing import (
 
 import mesa_geo as mg
 import numpy as np
+from mesa_geo.geo_base import GeoBase
 from shapely import Point
 from shapely.geometry.base import BaseGeometry
 
@@ -155,7 +156,37 @@ def perception(
     )
 
 
-class Actor(mg.GeoAgent, _LinkNodeActor, BaseModelElement, ActorProtocol):
+class _GeoAgentCompat:
+    """Keep ``Actor`` resolving mesa-geo's ``GeoAgent`` the same on every mesa.
+
+    Up to mesa 3.4.0, ``Actor``'s MRO ran ``GeoAgent, Agent, GeoBase`` and then
+    ABSESpy's own bases. Since 3.4.1 ``mesa.Agent`` is generic, which pushes
+    ``GeoBase`` to the end of the MRO, and it cannot be listed earlier without
+    an MRO conflict. Two things changed with it, and this class, listed right
+    after ``GeoAgent``, restores both:
+
+    - ``mesa.Agent.__init__`` forwards to ``super().__init__()``. That used to
+      reach ``GeoBase.__init__``; without this class it would now reach
+      ``BaseModelElement.__init__``, which requires a model. ``Actor.__init__``
+      initializes every base explicitly, so the forwarded call is dropped here.
+    - ``crs`` used to resolve to ``GeoBase.crs`` (with a setter); without this
+      class it would now resolve to the read-only declaration in
+      ``ActorProtocol``.
+    """
+
+    crs = GeoBase.crs
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        """Accept and drop what ``mesa.Agent`` forwards."""
+
+
+class Actor(
+    mg.GeoAgent,
+    _GeoAgentCompat,
+    _LinkNodeActor,
+    BaseModelElement,
+    ActorProtocol,
+):
     """Base actor class for agent-based models in ABSESpy.
 
     An Actor represents an autonomous agent in a social-ecological system. It combines
@@ -222,6 +253,10 @@ class Actor(mg.GeoAgent, _LinkNodeActor, BaseModelElement, ActorProtocol):
     def __repr__(self) -> str:
         """Return a string representation of the actor."""
         return f"<{self.breed} [{self.unique_id}]>"
+
+    def __str__(self) -> str:
+        """Same as ``repr``, as before mesa 3.5.2 added its own ``__str__``."""
+        return repr(self)
 
     @property
     def geo_type(self) -> Optional[GeoType]:

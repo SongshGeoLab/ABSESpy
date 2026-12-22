@@ -20,6 +20,7 @@ from typing import (
     Dict,
     Generic,
     List,
+    Literal,
     Optional,
     Sized,
     Union,
@@ -38,6 +39,8 @@ from abses.utils.func import get_only_item
 from abses.utils.random import ListRandom
 
 if TYPE_CHECKING:
+    from mesa.agent import GroupBy
+
     from abses.core.types import HOW_TO_SELECT
 
 
@@ -89,6 +92,10 @@ class ActorsList(AgentSet, Generic[A]):
         """
         results = [f"({len(v)}){k}" for k, v in self.to_dict().items()]
         return f"<ActorsList: {'; '.join(results)}>"
+
+    def __str__(self) -> str:
+        """Same as ``repr``, as before mesa 3.5.2 added its own ``__str__``."""
+        return repr(self)
 
     @overload
     def __getitem__(self, other: int) -> A: ...
@@ -265,8 +272,41 @@ class ActorsList(AgentSet, Generic[A]):
                 # Preserve the name before rebinding filter_func to this closure.
                 return getattr(agent, attr_name)
 
-        objects = super().select(filter_func, at_most, inplace, agent_type)
+        if inplace:
+            objects = super().select(filter_func, at_most, True, agent_type)
+        else:
+            objects = self._as_agentset().select(
+                filter_func, at_most, False, agent_type
+            )
         return ActorsList(self._model, objects)
+
+    def groupby(
+        self,
+        by: Callable[[A], Any] | str,
+        result_type: Literal["agentset", "list"] = "agentset",
+    ) -> GroupBy:
+        """Group actors by an attribute or by the return value of a callable.
+
+        Same as mesa's ``AgentSet.groupby``; the groups are mesa ``AgentSet``s.
+
+        Parameters:
+            by: Attribute name, or a callable taking an actor.
+            result_type: ``"agentset"`` for AgentSet groups, ``"list"`` for lists.
+
+        Returns:
+            mesa's ``GroupBy`` over the groups.
+        """
+        return self._as_agentset().groupby(by, result_type)
+
+    def _as_agentset(self) -> AgentSet:
+        """These actors as a plain mesa ``AgentSet``.
+
+        Since mesa 3.5, ``AgentSet`` methods that build a new set (``select``,
+        ``groupby``) construct it as ``type(self)(agents, random)``, which does
+        not fit ``ActorsList(model, objs)``. Running them on a plain
+        ``AgentSet`` gives the same result they gave up to mesa 3.4.
+        """
+        return AgentSet(self, random=self.random)
 
     def better(
         self, metric: str, than: Optional[Union[Number, A]] = None

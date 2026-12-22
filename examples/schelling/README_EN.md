@@ -24,7 +24,7 @@ This example showcases the following ABSESpy-specific features:
 | **self.random** | Unified random number generator | `self.random.random()` |
 | **self.p** | Convenient parameter access | `self.p.height`, `self.p.homophily` |
 | **Mesa Grid Integration** | Directly uses Mesa's Grid system | `SingleGrid`, `grid.place_agent()` |
-| **Mesa DataCollector** | Uses Mesa's data collection | `DataCollector` |
+| **Data collection** | ABSESpy's built-in collector (see the note on Mesa's `DataCollector` below) | `self.datacollector.collect(self)` |
 | **Auto-scheduling** | Built-in agent scheduling mechanism | No manual management needed |
 
 ## Dependencies
@@ -170,23 +170,24 @@ class SchellingAgent(Actor):
 ### 4. **Mesa Integration**: Best Compatibility
 
 ```python
-from mesa.datacollection import DataCollector
 from mesa.space import SingleGrid
-from abses import MainModel, Actor
+from abses import MainModel
 
 class Schelling(MainModel):  # ✨ ABSESpy: MainModel base class
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
         # ✨ Seamless Mesa component integration
         self.grid = SingleGrid(width, height, torus=True)
-        self.datacollector = DataCollector(...)
+        # Collect data with ABSESpy's built-in `self.datacollector`
 ```
 
 **Why is this special?**
-- **Full Mesa compatibility**: Grid, Space, DataCollector work seamlessly
+- **Mesa compatibility**: Mesa's grids, such as `mesa.space.SingleGrid` and `MultiGrid`, work in a MainModel with **Mesa's own agents**. ABSESpy `Actor`s live on a `PatchModule` and move with `move.to()`; they cannot be placed on a Mesa grid
 - **Inherits Mesa.Model**: ABSESpy's MainModel extends Mesa.Model
 - **Mix and match**: Use ABSESpy features + Mesa components
 - **Gradual migration**: Existing Mesa models can adopt ABSESpy incrementally
+
+> **Note on Mesa's `DataCollector`:** Mesa's own `mesa.DataCollector` works with a `MainModel` only up to Mesa 3.4.0. Since Mesa 3.4.1 it records data by `model.time`, which in ABSESpy is the time driver, not a number: with agent reporters `collect()` raises `TypeError: unhashable type: 'TimeDriver'`, and with model reporters only it records the wrong time. Use ABSESpy's built-in data collection (`model.datacollector`), which works with every supported Mesa version.
 
 ---
 
@@ -247,14 +248,14 @@ pytest tests/examples/test_schelling.py -v
 | **Random Numbers** | `self.random` (unified) | Manual random object passing |
 | **Agent Types** | Mesa `Agent` or ABSESpy `Actor` | Mesa `Agent` |
 | **Grid/Space** | ✅ Fully compatible with Mesa | ✅ Native |
-| **DataCollector** | ✅ Fully compatible | ✅ Native |
+| **DataCollector** | ABSESpy's built-in `datacollector`; Mesa's own only up to Mesa 3.4.0 (see note) | ✅ Native |
 
 ### Key Advantages
 
 1. **shuffle_do()**: One line implements random activation (works with Mesa Agents!)
 2. **Unified RNG**: Seed controls all random behavior
 3. **Parameter Management**: self.p provides unified access
-4. **Full Mesa Compatibility**: Directly use Mesa's Agent, Grid, DataCollector
+4. **Mesa Compatibility**: Directly use Mesa's Agent and Grid
 5. **Gradual Migration**: Just change `mesa.Model` to `abses.MainModel` for enhancements
 6. **Mix and Match**: Same model can contain both Mesa Agents and ABSESpy Actors
 
