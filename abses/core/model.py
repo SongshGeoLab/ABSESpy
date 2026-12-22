@@ -511,6 +511,12 @@ class MainModel(Model, BaseStateManager):
     #   `run_for`, `run_until`), added in mesa 3.5;
     # - from reading mesa 3.5's source only, not run: the experimental data
     #   recorders and the DEVS simulator, which observe or write `model.time`.
+    #
+    # Also a known limitation, but unrelated to the clock: `mesa.batch_run`,
+    # since mesa 3.4.1, which reads private fields of mesa's DataCollector
+    # (such as `_agenttype_records`) from `model.datacollector`. ABSESpy's
+    # collector has no such fields, so it raises `AttributeError`. Use
+    # ABSESpy's `Experiment.batch_run` instead.
 
     def _step_and_tick(self, *args: Any, **kwargs: Any) -> None:
         """Run one model step: advance the clock, then call the user's `step`.
