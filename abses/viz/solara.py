@@ -6,10 +6,12 @@
 # Website: https://cv.songshgeo.com/
 
 import contextlib
+import re
 import warnings
 from typing import Any, Callable
 
 import matplotlib.pyplot as plt
+import mesa
 import numpy as np
 import solara
 from matplotlib.axes import Axes
@@ -205,6 +207,35 @@ def collect_agent_data(
     return result
 
 
+def _version_tuple(version: str) -> tuple[int, ...]:
+    """Major, minor and patch of a version string: ``"3.5.3rc1"`` -> (3, 5, 3)."""
+    match = re.match(r"(\d+)\.(\d+)(?:\.(\d+))?", version)
+    return tuple(int(n) for n in match.groups(default="0")) if match else ()
+
+
+# mesa's private `_scatter` changed how it treats the agent-level `alpha`. Up
+# to 3.5.2 an empty list means "not set": it is dropped, and matplotlib's
+# default (or an `alpha` passed to the drawing call) applies. Since 3.5.3 it
+# indexes `alpha` per agent, as mesa's own `collect_agent_data` always fills it.
+_SCATTER_NEEDS_ALPHA_PER_AGENT = _version_tuple(mesa.__version__) >= (3, 5, 3)
+
+
+def _fill_alpha_per_agent(
+    arguments: dict[str, Any],
+    kwargs: dict[str, Any],
+    needed: bool = _SCATTER_NEEDS_ALPHA_PER_AGENT,
+) -> None:
+    """Give every agent an alpha if mesa's `_scatter` needs one and none is set.
+
+    The value is the `alpha` passed to the drawing call (moved out of
+    ``kwargs``), else 1.0, the default of mesa's ``AgentPortrayalStyle``.
+    """
+    if not needed or len(arguments["alpha"]) > 0:
+        return
+    alpha = kwargs.pop("alpha", None)
+    arguments["alpha"] = np.full(len(arguments["s"]), 1.0 if alpha is None else alpha)
+
+
 def draw_orthogonal_grid(
     space: PatchModule,
     agent_portrayal: Callable,
@@ -237,6 +268,7 @@ def draw_orthogonal_grid(
     arguments = collect_agent_data(space, agent_portrayal, size=s_default)
 
     # plot the agents
+    _fill_alpha_per_agent(arguments, kwargs)
     _scatter(ax, arguments, **kwargs)
 
     # further styling
