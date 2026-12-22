@@ -101,10 +101,9 @@ def actorslist_fingerprint(rounds: int = 5) -> list[list[int]]:
 
 # Pinned from a run on mesa 3.3.0; identical on the versions listed above.
 # If a change to the example or to ABSESpy alters the random draws on
-# purpose, recompute these by printing `wolf_sheep_fingerprint()` and
-# `actorslist_fingerprint()` on the code before that change with mesa 3.4.0,
-# check they still match the pinned values, then replace them with the output
-# on the changed code.
+# purpose, recompute all three lists: print `wolf_sheep_fingerprint()` and
+# `actorslist_fingerprint()` on the changed code, with any mesa listed above
+# (they all give the same values), and replace the lists below with it.
 WOLF_SHEEP_TRAJECTORY = [
     [1, 5, 21, 17],
     [2, 5, 21, 33],
