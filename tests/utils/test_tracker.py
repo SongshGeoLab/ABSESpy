@@ -4,10 +4,15 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
 from unittest.mock import MagicMock
 
+import pytest
 from omegaconf import OmegaConf
 
+import abses.utils.tracker.aim_tracker as aim_tracker_module
+import abses.utils.tracker.mlflow_tracker as mlflow_tracker_module
+from abses.utils.errors import ConfigurationError
 from abses.utils.tracker.default import DefaultTracker
 from abses.utils.tracker.factory import (
     create_tracker,
@@ -15,6 +20,9 @@ from abses.utils.tracker.factory import (
     prepare_tracker_tags,
     start_tracker_run,
 )
+
+if TYPE_CHECKING:
+    from _pytest.monkeypatch import MonkeyPatch
 
 
 def test_create_tracker_default() -> None:
@@ -27,6 +35,61 @@ def test_create_tracker_unknown_backend_fallback() -> None:
     """Unknown backend should fall back to default."""
     tracker = create_tracker(OmegaConf.create({"backend": "unknown"}), model=None)
     assert isinstance(tracker, DefaultTracker)
+
+
+# --- Tests for optional tracker backends (#158) ---
+
+
+def test_create_tracker_aim_not_installed(monkeypatch: MonkeyPatch) -> None:
+    """Selecting aim without aim installed raises ConfigurationError, not ImportError."""
+    monkeypatch.setattr(aim_tracker_module, "Run", None)
+    monkeypatch.setattr(aim_tracker_module, "Distribution", None)
+
+    with pytest.raises(ConfigurationError, match="pip install aim") as exc_info:
+        create_tracker({"backend": "aim"})
+
+    assert isinstance(exc_info.value.__cause__, ImportError)
+
+
+def test_create_tracker_mlflow_not_installed(monkeypatch: MonkeyPatch) -> None:
+    """Selecting mlflow without mlflow installed raises ConfigurationError."""
+    monkeypatch.setattr(mlflow_tracker_module, "mlflow", None)
+
+    with pytest.raises(ConfigurationError, match="pip install mlflow") as exc_info:
+        create_tracker({"backend": "mlflow"})
+
+    assert isinstance(exc_info.value.__cause__, ImportError)
+
+
+def test_create_tracker_aim_installed(monkeypatch: MonkeyPatch) -> None:
+    """With aim installed, the aim backend builds an AimTracker."""
+    monkeypatch.setattr(aim_tracker_module, "Run", MagicMock())
+    monkeypatch.setattr(aim_tracker_module, "Distribution", MagicMock())
+
+    tracker = create_tracker({"backend": "aim", "aim": {"experiment": "exp"}})
+
+    assert isinstance(tracker, aim_tracker_module.AimTracker)
+    aim_tracker_module.Run.assert_called_once_with(experiment="exp", repo=None)
+
+
+def test_create_tracker_mlflow_installed(monkeypatch: MonkeyPatch) -> None:
+    """With mlflow installed, the mlflow backend builds an MLflowTracker."""
+    monkeypatch.setattr(mlflow_tracker_module, "mlflow", MagicMock())
+
+    tracker = create_tracker({"backend": "mlflow"})
+
+    assert isinstance(tracker, mlflow_tracker_module.MLflowTracker)
+
+
+def test_create_tracker_aim_bad_config_not_reported_as_missing(
+    monkeypatch: MonkeyPatch,
+) -> None:
+    """A bad aim setting keeps its own error instead of claiming aim is missing."""
+    monkeypatch.setattr(aim_tracker_module, "Run", MagicMock())
+    monkeypatch.setattr(aim_tracker_module, "Distribution", MagicMock())
+
+    with pytest.raises(ValueError, match="distribution_bin_count"):
+        create_tracker({"backend": "aim", "aim": {"distribution_bin_count": 0}})
 
 
 # --- Tests for prepare_tracker_run_name ---

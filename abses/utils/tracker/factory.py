@@ -204,21 +204,25 @@ def create_tracker(
     elif backend == "aim":
         try:
             from abses.utils.tracker.aim_tracker import AimTracker
+
+            # AimTracker, not its module import, raises when aim is missing.
+            tracker = AimTracker(cfg_dict.get("aim", {}))
         except ImportError as exc:
             raise ConfigurationError(
                 "Aim tracker selected but aim is not installed. "
                 "Install with: pip install aim"
             ) from exc
-        tracker = AimTracker(cfg_dict.get("aim", {}))
     elif backend == "mlflow":
         try:
             from abses.utils.tracker.mlflow_tracker import MLflowTracker
+
+            # MLflowTracker, not its module import, raises when mlflow is missing.
+            tracker = MLflowTracker(cfg_dict.get("mlflow", {}))
         except ImportError as exc:
             raise ConfigurationError(
                 "MLflow tracker selected but mlflow is not installed. "
                 "Install with: pip install mlflow"
             ) from exc
-        tracker = MLflowTracker(cfg_dict.get("mlflow", {}))
     else:
         logger.warning(
             "Unknown tracker backend '%s', falling back to default.", backend
