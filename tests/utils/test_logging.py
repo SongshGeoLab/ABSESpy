@@ -21,9 +21,10 @@ from __future__ import annotations
 import logging
 import tempfile
 from pathlib import Path
+from typing import Iterator, Mapping, Optional
 
 import pytest
-from omegaconf import OmegaConf
+from omegaconf import DictConfig, OmegaConf
 
 from abses import MainModel
 from abses.core.experiment import Experiment
@@ -131,8 +132,13 @@ class TestLogParser:
         """测试 Mesa 配置的默认值"""
         cfg = {"log": {"run": {}}}
         mesa_cfg = get_mesa_config(cfg, "run")
-        assert mesa_cfg["level"] is None
+        assert mesa_cfg["level"] == "WARNING"
         assert mesa_cfg["format"] is None
+
+    def test_get_mesa_config_explicit_null_follows_run_level(self) -> None:
+        """显式写 null 时不套用默认值，交给 run 级别决定"""
+        cfg = {"log": {"run": {"mesa": {"level": None}}}}
+        assert get_mesa_config(cfg, "run")["level"] is None
 
 
 class TestLogConfig:
@@ -615,3 +621,155 @@ class TestLoggingIntegration:
             for handler in root_logger.handlers[:]:
                 handler.close()
                 root_logger.removeHandler(handler)
+
+
+DEFAULT_CONFIG_PATH = Path(__file__).parents[2] / "abses" / "conf" / "absespy.yaml"
+LOGGERS_TOUCHED_BY_MODEL = ("abses", "mesa", "MESA", "")
+# Mesa 3.3 的 `Model.step` 包装器往这个 logger 写逐 tick 的 INFO
+MESA_MODEL_LOGGER = "MESA.mesa.model"
+
+
+def load_default_config(
+    outpath: Path, overrides: Optional[Mapping[str, object]] = None
+) -> DictConfig:
+    """读取随包发布的 ``absespy.yaml`` 默认配置，与 Hydra 运行时一致。
+
+    Args:
+        outpath: 模型写日志的目录。
+        overrides: 在默认值之上再设置的点路径键，如 ``log.run.mesa.level``。
+
+    Returns:
+        去掉 ``hydra`` 段之后的默认配置。
+    """
+    cfg = OmegaConf.load(DEFAULT_CONFIG_PATH)
+    cfg.pop("hydra")
+    cfg.outpath = str(outpath)
+    for key, value in (overrides or {}).items():
+        OmegaConf.update(cfg, key, value)
+    return cfg
+
+
+@pytest.fixture(name="release_model_log_handlers")
+def release_model_log_handlers_fixture() -> Iterator[None]:
+    """测试结束后关闭模型挂上的 handler，让文件写完整并释放句柄。"""
+    yield
+    for name in LOGGERS_TOUCHED_BY_MODEL:
+        log = logging.getLogger(name)
+        for handler in log.handlers[:]:
+            handler.close()
+            log.removeHandler(handler)
+
+
+def read_model_log(outpath: Path) -> str:
+    """刷新模型的 handler 并返回 ``model.log`` 的内容。"""
+    for handler in logging.getLogger("abses").handlers:
+        handler.flush()
+    return (outpath / "model.log").read_text()
+
+
+def model_file_handler() -> logging.Handler:
+    """返回模型挂在 ``abses`` logger 上的唯一 handler（文件 handler）。"""
+    (handler,) = logging.getLogger("abses").handlers
+    return handler
+
+
+@pytest.mark.usefixtures("release_model_log_handlers")
+class TestDefaultLogVolume:
+    """默认配置下长时间运行的日志体积有上界 (issue #157)"""
+
+    def test_default_config_drops_mesa_info(self, tmp_path: Path) -> None:
+        """默认配置下 mesa 的逐 tick INFO 不进入 ``model.log``"""
+        model = MainModel(parameters=load_default_config(tmp_path))
+        for _ in range(3):
+            model.step()
+        # 直接往 mesa 的 logger 写，不依赖 mesa 的 step 包装器是否还在
+        logging.getLogger(MESA_MODEL_LOGGER).info("mesa info probe")
+        logging.getLogger(MESA_MODEL_LOGGER).warning("mesa warning probe")
+
+        content = read_model_log(tmp_path)
+        assert "calling model.step" not in content
+        assert "mesa info probe" not in content
+        assert "mesa warning probe" in content
+
+    def test_explicit_mesa_info_is_still_recorded(self, tmp_path: Path) -> None:
+        """把 ``log.run.mesa.level`` 显式调到 INFO 时 mesa 的 INFO 仍会记录"""
+        cfg = load_default_config(tmp_path, {"log.run.mesa.level": "INFO"})
+        MainModel(parameters=cfg)
+        logging.getLogger(MESA_MODEL_LOGGER).info("mesa info probe")
+
+        assert "mesa info probe" in read_model_log(tmp_path)
+
+
+def fill_handler(handler: logging.Handler, megabytes: int) -> None:
+    """往 ``handler`` 写入约 ``megabytes`` MB 的记录，然后关闭它。"""
+    log = logging.getLogger("abses.tests.rotation")
+    log.propagate = False
+    log.setLevel(logging.INFO)
+    log.addHandler(handler)
+    try:
+        for _ in range(megabytes * 1024):
+            log.info("x" * 1000)
+    finally:
+        log.removeHandler(handler)
+        handler.close()
+
+
+class TestLogRotation:
+    """按大小轮转时保留的文件数有上界 (issue #157)"""
+
+    def test_rotation_keeps_at_most_retention_backups(self, tmp_path: Path) -> None:
+        """整数 ``retention`` 限定轮转后保留的文件个数"""
+        handler = create_file_handler(
+            tmp_path / "model.log", rotation="1 MB", retention=2
+        )
+        fill_handler(handler, megabytes=5)
+
+        assert sorted(p.name for p in tmp_path.iterdir()) == [
+            "model.log",
+            "model.log.1",
+            "model.log.2",
+        ]
+        for path in tmp_path.iterdir():
+            assert path.stat().st_size <= 1024 * 1024
+
+
+@pytest.mark.usefixtures("release_model_log_handlers")
+class TestDefaultLogRotation:
+    """模型日志的默认轮转与用户显式配置 (issue #157)"""
+
+    def test_default_model_log_is_capped(self, tmp_path: Path) -> None:
+        """默认 ``model.log`` 在 100 MB 时轮转并保留 5 个备份"""
+        MainModel(parameters=load_default_config(tmp_path))
+
+        handler = model_file_handler()
+        assert handler.maxBytes == 100 * 1024 * 1024
+        assert handler.backupCount == 5
+
+    def test_missing_rotation_keys_get_the_default(self) -> None:
+        """配置里没写 rotation/retention 时也套用默认上界"""
+        file_cfg = get_file_config({"log": {"run": {"file": {}}}}, "run")
+        assert file_cfg["rotation"] == "100 MB"
+        assert file_cfg["retention"] == 5
+
+    def test_explicit_null_turns_rotation_off(self) -> None:
+        """显式写 ``null`` 表示不轮转，而不是套用默认值"""
+        cfg = {"log": {"run": {"file": {"rotation": None, "retention": None}}}}
+        file_cfg = get_file_config(cfg, "run")
+        assert file_cfg["rotation"] is None
+        assert file_cfg["retention"] is None
+
+    def test_user_rotation_overrides_default(self, tmp_path: Path) -> None:
+        """用户显式设置的 ``rotation``/``retention`` 优先于默认值"""
+        cfg = load_default_config(
+            tmp_path,
+            {"log.run.file.rotation": "1 MB", "log.run.file.retention": 1},
+        )
+        MainModel(parameters=cfg)
+        handler = model_file_handler()
+        logging.getLogger("abses").removeHandler(handler)
+        fill_handler(handler, megabytes=3)
+
+        assert sorted(p.name for p in tmp_path.iterdir()) == [
+            "model.log",
+            "model.log.1",
+        ]

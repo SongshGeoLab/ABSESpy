@@ -83,13 +83,32 @@ def create_console_handler(
     return handler
 
 
+def _backup_count(retention: Optional[str | int]) -> int:
+    """Translate a ``retention`` setting into a rotating handler's backupCount.
+
+    Args:
+        retention: Number of rotated files to keep (``5`` or ``"5"``). Any
+            other non-empty value (e.g. ``"10 days"``) keeps 10, as before.
+
+    Returns:
+        How many rotated files to keep; 0 when ``retention`` is unset.
+    """
+    if not retention:
+        return 0
+    if isinstance(retention, int) and not isinstance(retention, bool):
+        return retention
+    if isinstance(retention, str) and retention.strip().isdigit():
+        return int(retention)
+    return 10
+
+
 def create_file_handler(
     filepath: Path,
     level: str = DEFAULT_LEVEL,
     fmt: Optional[str] = None,
     datefmt: Optional[str] = None,
     rotation: Optional[str] = None,
-    retention: Optional[str] = None,
+    retention: Optional[str | int] = None,
 ) -> logging.Handler:
     """Create file handler with optional rotation.
 
@@ -99,7 +118,9 @@ def create_file_handler(
         fmt: Format string (defaults to DEFAULT_FORMAT).
         datefmt: Date format string (defaults to DEFAULT_DATEFMT).
         rotation: Rotation interval (e.g., "1 day", "100 MB").
-        retention: Retention period (e.g., "10 days").
+        retention: Number of rotated files to keep (e.g., 5). Other
+            non-empty values (e.g., "10 days") keep 10. Rotation only
+            happens when this is set.
 
     Returns:
         Configured file handler.
@@ -120,7 +141,7 @@ def create_file_handler(
                 filepath,
                 when=when,
                 interval=interval,
-                backupCount=10 if retention else 0,
+                backupCount=_backup_count(retention),
             )
         else:
             # Size-based rotation
@@ -131,7 +152,7 @@ def create_file_handler(
             handler = RotatingFileHandler(
                 filepath,
                 maxBytes=max_bytes,
-                backupCount=10 if retention else 0,
+                backupCount=_backup_count(retention),
             )
     else:
         # Simple file handler without rotation

@@ -22,6 +22,11 @@ from omegaconf import DictConfig, OmegaConf
 DEFAULT_FORMAT = "[%(asctime)s][%(name)s][%(levelname)s] - %(message)s"
 DEFAULT_DATEFMT = "%H:%M:%S"
 DEFAULT_LEVEL = "INFO"
+# Mesa logs one INFO record per tick, which dominates long runs' log files.
+DEFAULT_MESA_LEVEL = "WARNING"
+# Size-based rotation: a log file takes at most 100 MB x (1 + 5 backups).
+DEFAULT_ROTATION = "100 MB"
+DEFAULT_RETENTION = 5
 
 
 def get_log_mode(cfg: DictConfig | Dict[str, Any]) -> str:
@@ -126,8 +131,8 @@ def get_log_config(
                 "level": old_log.get("level", DEFAULT_LEVEL),
                 "format": DEFAULT_FORMAT,
                 "datefmt": DEFAULT_DATEFMT,
-                "rotation": old_log.get("rotation", None),
-                "retention": old_log.get("retention", None),
+                "rotation": old_log.get("rotation", DEFAULT_ROTATION),
+                "retention": old_log.get("retention", DEFAULT_RETENTION),
             },
         }
 
@@ -135,11 +140,11 @@ def get_log_config(
         mesa_cfg = old_log.get("mesa", {})
         if isinstance(mesa_cfg, dict):
             result["mesa"] = {
-                "level": mesa_cfg.get("level", None),
+                "level": mesa_cfg.get("level", DEFAULT_MESA_LEVEL),
                 "format": mesa_cfg.get("format", None),
             }
         else:
-            result["mesa"] = {"level": None, "format": None}
+            result["mesa"] = {"level": DEFAULT_MESA_LEVEL, "format": None}
 
         return result
 
@@ -192,6 +197,8 @@ def get_file_config(
 
     Returns:
         Dictionary with file configuration, or empty dict if disabled.
+        Missing ``rotation``/``retention`` fall back to ``DEFAULT_ROTATION``
+        and ``DEFAULT_RETENTION``; an explicit ``None`` turns rotation off.
     """
     log_cfg = get_log_config(cfg, level)
     file_cfg = log_cfg.get("file", {})
@@ -208,8 +215,8 @@ def get_file_config(
             "level": file_cfg.get("level", DEFAULT_LEVEL),
             "format": file_cfg.get("format", DEFAULT_FORMAT),
             "datefmt": file_cfg.get("datefmt", DEFAULT_DATEFMT),
-            "rotation": file_cfg.get("rotation", None),
-            "retention": file_cfg.get("retention", None),
+            "rotation": file_cfg.get("rotation", DEFAULT_ROTATION),
+            "retention": file_cfg.get("retention", DEFAULT_RETENTION),
         }
     return {}
 
@@ -224,14 +231,15 @@ def get_mesa_config(
         level: Logging level (usually 'run' for MESA).
 
     Returns:
-        Dictionary with MESA configuration.
+        Dictionary with MESA configuration. A missing ``level`` falls back to
+        ``DEFAULT_MESA_LEVEL``; an explicit ``None`` means "follow the run level".
     """
     log_cfg = get_log_config(cfg, level)
     mesa_cfg = log_cfg.get("mesa", {})
 
     if isinstance(mesa_cfg, dict):
         return {
-            "level": mesa_cfg.get("level", None),
+            "level": mesa_cfg.get("level", DEFAULT_MESA_LEVEL),
             "format": mesa_cfg.get("format", None),
         }
-    return {"level": None, "format": None}
+    return {"level": DEFAULT_MESA_LEVEL, "format": None}

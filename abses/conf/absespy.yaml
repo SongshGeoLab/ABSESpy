@@ -70,11 +70,11 @@ log:
       format: '[%(asctime)s][%(name)s][%(levelname)s] - %(message)s'
       datefmt: '%H:%M:%S'
       name: model  # Log file name (without extension)
-      rotation: null  # e.g., "1 day", "100 MB"
-      retention: null  # e.g., "10 days"
+      rotation: "100 MB"  # e.g., "1 day", "100 MB"; null disables rotation
+      retention: 5  # Rotated files to keep; null = no size rotation
     # MESA-specific logging configuration
     mesa:
-      level: null  # If null, uses run.file.level
+      level: WARNING  # Mesa logs every tick at INFO; null follows run.file.level
       format: null  # If null, uses run.file.format
 
 # Note: outpath is dynamically set by Experiment at runtime
