@@ -171,7 +171,7 @@ class SchellingAgent(Actor):
 
 ```python
 from mesa.space import SingleGrid
-from abses import MainModel, Actor
+from abses import MainModel
 
 class Schelling(MainModel):  # ✨ ABSESpy: MainModel base class
     def __init__(self, **kwargs):
@@ -182,7 +182,7 @@ class Schelling(MainModel):  # ✨ ABSESpy: MainModel base class
 ```
 
 **Why is this special?**
-- **Mesa compatibility**: Mesa's Grid and Space work with a MainModel
+- **Mesa compatibility**: Mesa's grids, such as `mesa.space.SingleGrid` and `MultiGrid`, work in a MainModel with **Mesa's own agents**. ABSESpy `Actor`s live on a `PatchModule` and move with `move.to()`; they cannot be placed on a Mesa grid
 - **Inherits Mesa.Model**: ABSESpy's MainModel extends Mesa.Model
 - **Mix and match**: Use ABSESpy features + Mesa components
 - **Gradual migration**: Existing Mesa models can adopt ABSESpy incrementally
