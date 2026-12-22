@@ -5,7 +5,7 @@
 mesa 3.5 added ``typing.Generic`` to ``AgentSet.__bases__``. If ``ActorsList``
 is declared as ``class ActorsList(Generic[A], AgentSet)`` Python cannot
 linearize the MRO and ``import abses`` fails. Keep ``AgentSet`` first to stay
-compatible across mesa 3.2–3.5+.
+compatible across mesa 3.1–3.5+.
 """
 
 from __future__ import annotations
