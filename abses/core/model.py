@@ -496,8 +496,18 @@ class MainModel(Model, BaseStateManager):
     #   because mesa 3.5.2+ reads `model.time` inside `Model.__init__`;
     # - the `time` setter ignores mesa's writes.
     #
-    # mesa's event scheduling (`schedule_event`, `run_for`, ...) therefore does
-    # not work on a MainModel.
+    # Known limitation: mesa components that use `model.time` as a float clock
+    # therefore do not work on a MainModel:
+    #
+    # - mesa's own `DataCollector`, since mesa 3.4.1, which keys its records by
+    #   `model.time`: with agent reporters `collect` raises `TypeError:
+    #   unhashable type: 'TimeDriver'`; with model reporters only, it records
+    #   the same TimeDriver object as the time of every collection. Use
+    #   ABSESpy's own `model.datacollector` instead, which works on every mesa;
+    # - mesa's event scheduling (`schedule_event`, `schedule_recurring`,
+    #   `run_for`, `run_until`), added in mesa 3.5;
+    # - from reading mesa 3.5's source only, not run: the experimental data
+    #   recorders and the DEVS simulator, which observe or write `model.time`.
 
     def _step_and_tick(self, *args: Any, **kwargs: Any) -> None:
         """Run one model step: advance the clock, then call the user's `step`.

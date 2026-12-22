@@ -10,9 +10,13 @@ before ``MainModel`` has created its ``TimeDriver``.
 
 from __future__ import annotations
 
-from typing import List
+import re
+from typing import Any, List
 
+import mesa
 import pendulum
+import pytest
+from mesa.datacollection import DataCollector
 
 from abses import Actor, BaseNature, MainModel
 from abses.core.time_driver import TimeDriver
@@ -153,3 +157,76 @@ def test_a_static_step_is_run() -> None:
 
     assert calls == ["step"]
     assert model.time.tick == 1
+
+
+def _mesa_version() -> tuple[int, ...]:
+    """Major, minor and patch of the installed mesa, as integers."""
+    match = re.match(r"(\d+)\.(\d+)(?:\.(\d+))?", mesa.__version__)
+    assert match is not None, mesa.__version__
+    return tuple(int(n) for n in match.groups(default="0"))
+
+
+# Since mesa 3.4.1, mesa's own DataCollector keys what it records by
+# `model.time`, which on a MainModel is the TimeDriver, not a float.
+MESA_DATACOLLECTOR_WORKS = _mesa_version() < (3, 4, 1)
+
+
+class _Counted(Actor):
+    """An actor with a value for mesa's DataCollector to report."""
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self.size = 1
+
+
+def _collect_three_steps(**reporters: Any) -> DataCollector:
+    """Step a model with four actors three times, collecting after each step."""
+    model = MainModel(seed=1)
+    model.agents.new(_Counted, num=4)
+    collector = DataCollector(**reporters)
+    for _ in range(3):
+        model.step()
+        collector.collect(model)
+    return collector
+
+
+class TestMesaDataCollector:
+    """mesa's own DataCollector on a MainModel: a known limitation.
+
+    It works up to mesa 3.4.0 and does not since 3.4.1. These tests pin both
+    sides, so a change on either side shows up here. ABSESpy's own data
+    collection (`model.datacollector`) works on every mesa version.
+    """
+
+    @pytest.mark.skipif(not MESA_DATACOLLECTOR_WORKS, reason="mesa >= 3.4.1")
+    def test_collects_model_and_agent_reports_up_to_mesa_340(self) -> None:
+        """Up to mesa 3.4.0 both kinds of report are collected by step."""
+        collector = _collect_three_steps(
+            model_reporters={"n": lambda m: len(m.agents)},
+            agent_reporters={"size": "size"},
+        )
+
+        assert collector.get_model_vars_dataframe()["n"].tolist() == [4, 4, 4]
+        agents = collector.get_agent_vars_dataframe()
+        assert len(agents) == 12
+        assert sorted(set(agents.index.get_level_values(0))) == [1, 2, 3]
+
+    @pytest.mark.skipif(MESA_DATACOLLECTOR_WORKS, reason="mesa <= 3.4.0")
+    def test_agent_reports_fail_since_mesa_341(self) -> None:
+        """Since mesa 3.4.1 agent reports fail: the TimeDriver is no dict key."""
+        with pytest.raises(TypeError, match="unhashable type: 'TimeDriver'"):
+            _collect_three_steps(agent_reporters={"size": "size"})
+
+    @pytest.mark.skipif(MESA_DATACOLLECTOR_WORKS, reason="mesa <= 3.4.0")
+    def test_model_reports_record_the_time_wrongly_since_mesa_341(self) -> None:
+        """Since mesa 3.4.1 model reports collect, but not when they were taken.
+
+        Every collection records the same TimeDriver object, not the step.
+        """
+        collector = _collect_three_steps(model_reporters={"n": lambda m: len(m.agents)})
+
+        assert collector.get_model_vars_dataframe()["n"].tolist() == [4, 4, 4]
+        times = collector._collection_steps
+        assert len(times) == 3
+        assert all(isinstance(t, TimeDriver) for t in times)
+        assert len({id(t) for t in times}) == 1
